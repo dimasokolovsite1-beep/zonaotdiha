@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Зона отдыха — 3D</title>
+<style>
+  :root{--ink:#1c2419;--muted:#5d6b54;--line:rgba(28,36,25,0.12);--accent:#3f7d34}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#cfe6f2;color:var(--ink);
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+  #app{position:fixed;inset:0}
+  #panel{position:fixed;top:16px;left:16px;z-index:10;background:rgba(252,253,250,0.92);
+    border:1px solid var(--line);border-radius:14px;padding:14px 16px;max-width:250px;
+    backdrop-filter:blur(8px);box-shadow:0 6px 24px rgba(20,30,15,0.12)}
+  #panel h1{font-size:13px;margin:0 0 2px;font-weight:700;letter-spacing:.03em}
+  #panel .dim{font-size:11px;color:var(--muted);margin:0 0 12px}
+  #panel .row{display:flex;gap:8px}
+  #panel button{flex:1;font:inherit;font-size:11.5px;cursor:pointer;background:#fff;
+    border:1px solid var(--line);color:var(--ink);padding:8px 6px;border-radius:9px}
+  #panel button:hover{border-color:var(--accent)}
+  #panel button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  #legend{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;
+    display:flex;flex-direction:column;gap:6px}
+  #legend .lg{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:8px}
+  #legend .sw{width:13px;height:13px;border-radius:3px;flex:none;border:1px solid rgba(0,0,0,.15)}
+  #hint{font-size:11px;line-height:1.5;color:var(--muted);margin:12px 0 0;
+    border-top:1px solid var(--line);padding-top:10px}
+  #hint b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="panel">
+  <h1>Зона отдыха · 3D</h1>
+  <p class="dim">площадка 30 × 100 м · шаг 1</p>
+  <div class="row">
+    <button id="btnGrid">Сетка 10 м</button>
+    <button id="btnReset">Сбросить вид</button>
+  </div>
+  <div id="legend">
+    <div class="lg"><span class="sw" style="background:#9aa0a6"></span>Парковка (мото внутри)</div>
+    <div class="lg"><span class="sw" style="background:#ef9f37"></span>Вход (3 прохода)</div>
+    <div class="lg"><span class="sw" style="background:#afce42"></span>Касса</div>
+    <div class="lg"><span class="sw" style="background:#57c98a"></span>Бар</div>
+    <div class="lg"><span class="sw" style="background:#6ad59a"></span>Бар закрытого типа</div>
+    <div class="lg"><span class="sw" style="background:#c9a36a"></span>Деревянный настил</div>
+    <div class="lg"><span class="sw" style="background:#7ec24a"></span>Кострище + пуфики (газон)</div>
+    <div class="lg"><span class="sw" style="background:#88d943"></span>Лаунж с пуфиками</div>
+    <div class="lg"><span class="sw" style="background:#c56a3a"></span>Лаунж с гамаками</div>
+    <div class="lg"><span class="sw" style="background:#86e6a4"></span>Бар-зигзаг · подиум (центр)</div>
+    <div class="lg"><span class="sw" style="background:#2f5fd0"></span>Фотозона (с декором)</div>
+    <div class="lg"><span class="sw" style="background:#ff7a1a"></span>Смокер · барбекю + столики</div>
+    <div class="lg"><span class="sw" style="background:#bd9a63"></span>Танцпол (дерево)</div>
+    <div class="lg"><span class="sw" style="background:#8a86e8"></span>Сцена (подиум)</div>
+    <div class="lg"><span class="sw" style="background:#9aa0a6"></span>Септик (контейнер)</div>
+    <div class="lg"><span class="sw" style="background:#dadde0"></span>Детская · гримёрка (комнаты)</div>
+    <div class="lg"><span class="sw" style="background:#2f8f6a"></span>Туалет</div>
+    <div class="lg"><span class="sw" style="background:#8fb3e0"></span>Фудкорт (подиум)</div>
+    <div class="lg"><span class="sw" style="background:#c0504a"></span>ТЕХ-зона</div>
+    <div class="lg"><span class="sw" style="background:#c77fd0"></span>2 этаж (контейнеры) · столики+кальян, диджей</div>
+    <div class="lg"><span class="sw" style="background:#4ec2b0"></span>Бар партнёров</div>
+    <div class="lg"><span class="sw" style="background:#e8504e"></span>Посуда · силовая груша · тир</div>
+  </div>
+  <p id="hint"><b>Вращать</b> — левая кнопка<br><b>Сдвиг</b> — правая / Shift<br><b>Масштаб</b> — колесо</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // Площадка: длина 100 -> X, ширина 30 -> Z. Вход/низ схемы = сторона -X. Сцена = +X.
+  const LEN=100, WID=30;
+  // Контейнеры
+  const BIG=12, SMALL=5.8, CW=2.35, CH=2.39;
+  const DY=CH; // верх входных контейнеров = пол 2 этажа
+
+  const app=document.getElementById('app');
+  const renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.outputEncoding=THREE.sRGBEncoding;
+  app.appendChild(renderer.domElement);
+
+  const scene=new THREE.Scene();
+  scene.background=makeSky();
+  scene.fog=new THREE.Fog(0xcfe6f2,140,360);
+  const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,0.1,1000);
+
+  scene.add(new THREE.HemisphereLight(0xeaf6ff,0x53703f,0.85));
+  const sun=new THREE.DirectionalLight(0xfff4e0,1.05);
+  sun.position.set(48,80,36); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera,{near:1,far:260,left:-70,right:70,top:45,bottom:-45});
+  sun.shadow.bias=-0.0004; scene.add(sun);
+
+  // ----- земля -----
+  const soil=new THREE.Mesh(new THREE.BoxGeometry(LEN,0.5,WID),
+    new THREE.MeshStandardMaterial({color:0x6b5a3e,roughness:1}));
+  soil.position.y=-0.25; soil.receiveShadow=true; scene.add(soil);
+  const gt=makeGrass(); gt.wrapS=gt.wrapT=THREE.RepeatWrapping; gt.repeat.set(LEN/4,WID/4);
+  gt.anisotropy=renderer.capabilities.getMaxAnisotropy();
+  const grass=new THREE.Mesh(new THREE.PlaneGeometry(LEN,WID),
+    new THREE.MeshStandardMaterial({map:gt,roughness:0.95}));
+  grass.rotation.x=-Math.PI/2; grass.position.y=0.01; grass.receiveShadow=true; scene.add(grass);
+
+  const grid=makeGrid(); grid.visible=false; scene.add(grid);
+
+  // ===================================================================
+  //  ШАГ 1 — нижний торец: парковка, вход, касса
+  //  (длинная сторона больших контейнеров вдоль ширины Z; проёмы смотрят
+  //   в поле, в сторону +X — то есть к сцене)
+  // ===================================================================
+  // Парковка: большой контейнер, открыта длинная стена (-X, наружу), внутри мотоциклы
+  const park=buildContainer(CW, BIG, 0x9aa0a6, {front:'open', motos:true, mirror:true});
+  park.position.set(-48.8, 0, -9); scene.add(park);
+  addLabel('ПАРКОВКА', -48.8, CH+1.6, -9);
+
+  // Вход: большой контейнер, 3 выреза в стене (-X, наружу)
+  const ent=buildContainer(CW, BIG, 0xef9f37, {front:'cutouts', n:3, ow:2.2, oh:2.05, mirror:true});
+  ent.position.set(-48.8, 0, 3); scene.add(ent);
+  addLabel('ВХОД', -48.8, CH+1.6, 3);
+
+  // Касса: маленький контейнер у самого начала, вплотную к правому краю входа
+  const kassa=buildContainer(SMALL, CW, 0xafce42, {front:'solid'});
+  kassa.position.set(-47.1, 0, 10.175); scene.add(kassa);
+  addLabel('КАССА', -47.1, CH+1.6, 10.175);
+
+  // Бар: ещё один маленький контейнер по длине, сразу за кассой (к сцене)
+  const bar=buildContainer(SMALL, CW, 0x57c98a, {front:'solid'});
+  bar.position.set(-41.3, 0, 10.175); scene.add(bar);
+  addLabel('БАР', -41.3, CH+1.6, 10.175);
+
+  // Бар закрытого типа (денди, дартс): 2 больших контейнера вплотную к парковке.
+  // Парковка занимает Z -15..-3, её грань +X на X=-47.625. Контейнеры стоят за ней
+  // по +X, тем же 12-м фронтом вдоль Z, вплотную друг к другу. Глухие, дверь в поле.
+  const cb1=buildContainer(CW, BIG, 0x6ad59a, {front:'solid'});
+  cb1.position.set(-46.45, 0, -9); scene.add(cb1);
+  const cb2=buildContainer(CW, BIG, 0x6ad59a, {front:'cutouts', n:1, ow:1.0, oh:2.05});
+  cb2.position.set(-44.10, 0, -9); scene.add(cb2);
+  addLabel('БАР ЗАКРЫТОГО ТИПА', -45.28, CH+1.6, -9);
+
+  // Деревянный настил: от входа (X -47.625) до конца бара у кассы (X -38.4),
+  // по ширине между баром закрытого типа (Z -3) и баром у кассы (Z 9).
+  addWoodFloor(-43.01, 3, 9.225, 12);
+  // Продление настила перед входом в бар закрытого типа: его дверь на X -42.925,
+  // по всей ширине Z -15..-3; настил идёт от двери до общего края X -38.4.
+  addWoodFloor(-40.66, -9, 4.525, 12);
+
+
+  // (2 ЭТАЖ построен ниже — единый блок по актуальному плану)
+
+
+
+
+  // Кострище (как на плане): салатовая зона Ø10 м начинается у края настила (X -38.4).
+  // Центр круга на X -33.4, Z -9. В центре — кострище 1 м + кладка ~30 см, вокруг пуфики.
+  const fX=-33.4, fZ=-9;
+  addGroundCircle(fX, fZ, 5, 0x7ec24a);
+  makeFirePit(fX, fZ);
+  const poufCols=[0xd8d3c6,0xcdbfa6,0xc98a6a,0x9bb08a,0xb9a98f,0xd8d3c6];
+  for(let i=0;i<12;i++){
+    const a=i/12*Math.PI*2 + (Math.random()-0.5)*0.35;
+    const rad=2.4 + Math.random()*1.6;
+    const p=makePouf(poufCols[i%poufCols.length]);
+    p.position.set(fX+Math.cos(a)*rad, 0, fZ+Math.sin(a)*rad);
+    scene.add(p);
+  }
+  addLabel('КОСТРИЩЕ', fX, 2.2, fZ);
+
+  // ===== Правая сторона: бар партнёров (малый контейнер) + лаунж-зона с пуфиками =====
+  // Бар в 12 м от конца настила (X -38.4 -> -26.4), у внешнего (+Z) края лаунжа.
+  // Лаунж перед баром (−Z): салатовая зона 15 (длина X) × 9 (ширина Z).
+  addGroundRect(-26.9, 8.15, 15, 9, 0x88d943);
+  addLabel('ЛАУНЖ С ПУФИКАМИ', -26.9, 2.2, 8.15);
+  const pbar=buildContainer(SMALL, CW, 0x4ec2b0, {front:'solid'});
+  pbar.position.set(-29.5, 0, 13.825); scene.add(pbar);
+  addLabel('БАР ПАРТНЁРОВ', -29.5, CH+1.6, 13.825);
+  const lzZ=[5.0,8.0,11.0];
+  for(let r=0;r<4;r++){
+    const px=-32.4 + r*((-21.4-(-32.4))/3);
+    lzZ.forEach((pz,k)=>{
+      const p=makePouf(poufCols[(r*3+k)%poufCols.length]);
+      p.position.set(px,0,pz); scene.add(p);
+    });
+  }
+
+  // ===== Красные элементы выше лаунж-зоны (≈2.5 м над её краем X -11.4),
+  //       снизу вверх: посуда → силовая груша → тир. Правая сторона, Z ~9.
+  // Красные у правого края: контейнеры внешней гранью на Z=15 (центр 12.1),
+  // силовая груша — у внутреннего (полевого) начала ряда (Z 9.7).
+  const redC=0xe8504e, RZ=12.1, ZG=9.7;
+  const posuda=buildContainer(CW, SMALL, redC, {front:'solid'});
+  posuda.position.set(-15.725, 0, RZ); scene.add(posuda);
+  addLabel('ПОСУДА', -15.725, CH+1.5, RZ);
+
+  const sgCircle=new THREE.Mesh(new THREE.CircleGeometry(0.5,28),
+    new THREE.MeshStandardMaterial({color:redC,roughness:1}));
+  sgCircle.rotation.x=-Math.PI/2; sgCircle.position.set(-13.05,0.03,ZG); sgCircle.receiveShadow=true; scene.add(sgCircle);
+  makePunchingBag(-13.05, ZG);
+  addLabel('СИЛОВАЯ ГРУША', -13.05, 2.4, ZG);
+
+  const tir=buildContainer(CW, SMALL, redC, {front:'solid'});
+  tir.position.set(-10.375, 0, RZ); scene.add(tir);
+  addLabel('ТИР', -10.375, CH+1.5, RZ);
+
+  // ===== Лаунж с гамаками + бар партнёров — ВЫШЕ красного ряда (как на схеме) =====
+  // Лаунж 15 (длина X) × 6 (ширина Z) у правого края: низом заходит под тир (X ≈ -3),
+  // тянется к сцене до X 12. Бар — по центру лаунжа (X 4.5), ~28 м от прошлого бара.
+  // Бар у правого края, лаунж перед ним. Вся группа сдвинута вверх (к сцене) на 5.5 м.
+  addGroundRect(2.0, 9.65, 15, 6, 0x88d943, 0.04);
+  const hbar=buildContainer(SMALL, CW, 0x4ec2b0, {front:'solid'}); // вдоль X, у правого края
+  hbar.position.set(2.0, 0, 13.825); scene.add(hbar);
+  addLabel('БАР ПАРТНЁРОВ', 2.0, CH+1.6, 13.825);
+  addLabel('ЛАУНЖ С ГАМАКАМИ', 7.5, 2.4, 9.65);
+  [[-2.5,8.5],[-2.5,11.5],[7.5,8.5],[7.5,11.5]].forEach(h=> makeHammock(h[0], h[1], 0));
+
+  // Фотозона (синяя) сразу после лаунжа, 5×5 м, с декорациями
+  makePhotoZone(11.5, 12.5, 5);
+  addLabel('ФОТОЗОНА', 11.5, 3.6, 12.5);
+
+  // ===== Смокер (барбекю) со столиками — в 1 м от фотозоны (X 22 -> 23), длина 10 =====
+  addGroundRect(20, 11, 10, 8, 0x88d943, 0.04);
+  makeSmoker(20, 13);
+  [[16.5,9],[16.5,12.5],[19,8.5],[22,8.5],[23.5,11.5]].forEach(t=> makeTable(t[0],t[1]));
+  addLabel('СМОКЕР · БАРБЕКЮ', 20, 3.4, 10);
+
+  // ===== Танцпол (дерево, как при входе) — через 5 м после смокера (X 33 -> 38),
+  //       длина 9 м, на всю ширину поля 30 м (Z -15..15).
+  addWoodFloor(34.5, 0, 9, 30);
+  addLabel('ТАНЦПОЛ', 34.5, 1.5, 0);
+
+  // ===== Сцена — подиум: ширина 25 (Z) × длина 5 (X), высота 0.5 м, у правого края =====
+  // сразу за танцполом (X 39..44), правый край на Z=15 -> Z[-10,15].
+  const stage=new THREE.Mesh(new THREE.BoxGeometry(5,0.5,25),
+    new THREE.MeshStandardMaterial({color:0x8a86e8,roughness:0.7}));
+  stage.position.set(41.5,0.25,2.5); stage.castShadow=true; stage.receiveShadow=true;
+  stage.add(new THREE.LineSegments(new THREE.EdgesGeometry(stage.geometry),
+    new THREE.LineBasicMaterial({color:0x3a3878,transparent:true,opacity:0.6})));
+  scene.add(stage);
+  addLabel('СЦЕНА', 41.5, 2.3, 2.5);
+
+  // ----- Оформление сцены (стол top y=0.5) -----
+  const steelM=new THREE.MeshStandardMaterial({color:0x2d2f38,roughness:0.5,metalness:0.6});
+  // задник-стена: отделяет/закрывает детскую и гримёрку от зала
+  const backdrop=new THREE.Mesh(new THREE.BoxGeometry(0.3,5,25),
+    new THREE.MeshStandardMaterial({color:0x2a2c3a,roughness:0.9}));
+  backdrop.position.set(43.7,3.0,2.5); backdrop.castShadow=true; backdrop.receiveShadow=true; scene.add(backdrop);
+  // баннер на заднике
+  const banner=new THREE.Mesh(new THREE.PlaneGeometry(20,1.5),
+    new THREE.MeshStandardMaterial({color:0x8a86e8,emissive:0x2a2870,emissiveIntensity:0.35,roughness:0.5}));
+  banner.position.set(43.54,4.0,2.5); banner.rotation.y=-Math.PI/2; scene.add(banner);
+  // передние стойки навеса
+  [-9,14].forEach(z=>{
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,5.2,12),steelM);
+    post.position.set(39.6,3.1,z); post.castShadow=true; scene.add(post);
+  });
+  // крыша-навес
+  const roof=new THREE.Mesh(new THREE.BoxGeometry(5.6,0.35,26),
+    new THREE.MeshStandardMaterial({color:0x33343f,roughness:0.9}));
+  roof.position.set(41.5,5.9,2.5); roof.castShadow=true; scene.add(roof);
+  // передняя ферма + свет
+  const truss=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.18,25),steelM);
+  truss.position.set(39.6,5.4,2.5); scene.add(truss);
+  for(let z=-9;z<=14;z+=2.9){
+    const lamp=new THREE.Mesh(new THREE.SphereGeometry(0.13,10,8),
+      new THREE.MeshStandardMaterial({color:0xffe9b0,emissive:0xffcf66,emissiveIntensity:1.0}));
+    lamp.position.set(39.55,5.2,z); scene.add(lamp);
+  }
+  const stageLight=new THREE.PointLight(0xfff0d0,0.7,30,2); stageLight.position.set(40,5,2.5); scene.add(stageLight);
+  // колонки по краям сцены
+  [-9,14].forEach(z=>{
+    const sp=new THREE.Mesh(new THREE.BoxGeometry(0.9,1.8,0.9),
+      new THREE.MeshStandardMaterial({color:0x18181c,roughness:0.7}));
+    sp.position.set(40.0,1.4,z); sp.castShadow=true; scene.add(sp);
+  });
+
+  // ===== Верхний ряд: септик (контейнер) с туалетом, детская и гримёрка (комнаты) =====
+  // Септик — слева от сцены (контейнер, серый), вдоль X.
+  const septic=buildContainer(SMALL, CW, 0x9aa0a6, {front:'solid'});
+  septic.position.set(41.5,0,-13); scene.add(septic);
+  addLabel('СЕПТИК', 41.5, CH+1.5, -13);
+  // Дорожка между септиком и сценой
+  addWoodFloor(41.5, -10.9, 5, 1.8);
+  // Туалеты у септика
+  makeToilet(46, -14); makeToilet(47.5, -14);
+  addLabel('ТУАЛЕТ', 46.75, 2.8, -14);
+  // Детская и гримёрка — комнаты в заднем ряду (X 44.5..49), между ними зелёный промежуток
+  makeRoom(46.75, -6.5, 4.5, 9, 0xdadde0);
+  addLabel('ДЕТСКАЯ', 46.75, 3.7, -6.5);
+  makeRoom(46.75, 9, 4.5, 10, 0xdadde0);
+  addLabel('ГРИМЁРКА', 46.75, 3.7, 9);
+
+  // ===== Левая сторона: бар партнёров + большой лаунж (пуфики/гамаки/лежаки) =====
+  // Лаунж 20×8, сдвинут на 6 м к входу: X[1.5,21.5]. Бар у левого края, X 13.6.
+  addGroundRect(11.5, -8.65, 20, 8, 0x88d943);
+  addLabel('ЛАУНЖ С ПУФИКАМИ', 11.5, 2.2, -8.65);
+  const lbar=buildContainer(SMALL, CW, 0x4ec2b0, {front:'solid'}); // вдоль X, у левого края
+  lbar.position.set(13.6, 0, -13.825); scene.add(lbar);
+  addLabel('БАР ПАРТНЁРОВ', 13.6, CH+1.6, -13.825);
+  // пуфики, гамаки и лежаки вперемешку
+  const lpc=[0xd8d3c6,0xcdbfa6,0xc98a6a,0x9bb08a,0xb9a98f];
+  [[3.5,-11,'p'],[3.5,-8.65,'l'],[3.5,-6.3,'h'],
+   [7.5,-11,'h'],[7.5,-8.65,'p'],[7.5,-6.3,'l'],
+   [11.5,-11,'l'],[11.5,-8.65,'h'],[11.5,-6.3,'p'],
+   [15.5,-11,'p'],[15.5,-8.65,'l'],[15.5,-6.3,'h'],
+   [19.5,-11,'h'],[19.5,-8.65,'p'],[19.5,-6.3,'l']
+  ].forEach((it,i)=>{
+    if(it[2]==='p'){ const g=makePouf(lpc[i%lpc.length]); g.position.set(it[0],0,it[1]); scene.add(g); }
+    else if(it[2]==='h') makeHammock(it[0],it[1],0);
+    else makeLounger(it[0],it[1],0);
+  });
+
+  // ===== Центр поля: круглый деревянный подиум Ø10 м, высота 0.5 м =====
+  const podTex=makeWood(); podTex.repeat.set(4,4);
+  const podium=new THREE.Mesh(new THREE.CylinderGeometry(5,5,0.5,56),
+    new THREE.MeshStandardMaterial({map:podTex,roughness:0.8}));
+  podium.position.set(-8,0.25,0); podium.castShadow=true; podium.receiveShadow=true; scene.add(podium);
+  const rim=new THREE.Mesh(new THREE.TorusGeometry(5,0.09,8,56),
+    new THREE.MeshStandardMaterial({color:0x4a3a22,roughness:1}));
+  rim.rotation.x=Math.PI/2; rim.position.set(-8,0.5,0); scene.add(rim);
+
+  // Салатовый бар-зигзаг на подиуме — форма по фото (верх — к сцене, +X). u=право(+Z), v=верх(+X)
+  const zz=[[1.4,4.0],[-1.2,3.6],[0.4,1.9],[-1.7,-2.6],[1.3,-3.2]]
+    .map(p=>({x:p[1]-8, z:p[0]}));
+  makeZigzagBar(zz, 1.4, 1.1, 0.5, 0x86e6a4);
+  addLabel('БАР', -8, 2.95, 0);
+
+  // Стульчики (красные точки на фото) вокруг зигзага. (u=право, v=верх) -> (x=v-8, z=u)
+  [[-0.3,4.7],[-1.1,4.5],[-1.9,3.9],[0.3,3.0],[1.4,3.7],[1.6,2.6],
+   [-1.9,-3.0],[-0.7,-2.8],[-0.1,-4.5],[1.4,-3.6],[2.2,-3.1]]
+    .forEach(p=> makeStool(p[1]-8, p[0]));
+
+  // ===== Фудкорт (по плану): подиум 29 (длина X) × 7 (ширина Z), высота 0.5 м, у левого края.
+  //       X[-28,1], Z[-15,-8]. Слева 3 малых контейнера вдоль, перед ними столики.
+  const food=new THREE.Mesh(new THREE.BoxGeometry(29,0.5,7),
+    new THREE.MeshStandardMaterial({color:0x8fb3e0,roughness:0.8}));
+  food.position.set(-13.5,0.25,-11.5); food.castShadow=true; food.receiveShadow=true;
+  food.add(new THREE.LineSegments(new THREE.EdgesGeometry(food.geometry),
+    new THREE.LineBasicMaterial({color:0x3a5a86,transparent:true,opacity:0.5})));
+  scene.add(food);
+  addLabel('ФУДКОРТ', -10, 2.5, -10);
+  const fcCols=[0xd98b3a,0xd14b3f,0xe0b84a];
+  [-23,-13.5,-4].forEach((x,i)=>{
+    const c=buildContainer(SMALL, CW, fcCols[i], {front:'solid'});
+    c.position.set(x,0.5,-13.825); scene.add(c);
+  });
+  [[-23,-11.5],[-15,-11.5],[-8,-11.5],[-0.5,-11.5],
+   [-23,-9],[-15,-9],[-8,-9],[-0.5,-9]].forEach(t=>{
+    const tb=makeTable(t[0],t[1]); tb.position.y=0.5;
+  });
+
+  // ===== 2 ЭТАЖ на входных контейнерах (пол = DY ~2.4 м) =====
+  // Footprint по существующим контейнерам (П вокруг открытого ВХОДА):
+  //  -Z блок: X[-50,-42.9] Z[-15,-3] | вход(перед): X[-50,-47.6] Z[-3,9] | +Z(касса/бар): X[-50,-38.4] Z[9,11.35]
+  addDeck(-46.45,-9, 7.1,12);
+  addDeck(-48.8,3, 2.4,12);
+  addDeck(-44.2,10.175, 11.6,2.35);
+  // диагональный настил над кассой/входом -> площадь к диджею (+Z,+X)
+  const diagAng=-Math.atan2(8,11);
+  addDeck(-44.62,6.32, 11,3.0, diagAng);
+  // забор-поручень 1 м по внутреннему периметру (со стороны ВХОДА), включая бар закрытого типа
+  addRailing(-47.6,-3,-47.6,9);     // фронт входа
+  addRailing(-50,-3,-42.9,-3);      // бар закрытого: внутренняя грань (Z=-3)
+  addRailing(-42.9,-15,-42.9,-3);   // бар закрытого: грань в поле (X=-42.9)
+  addRailing(-50,9,-44,9);          // +Z крыло: внутренняя грань (Z=9)
+  // сплошные стены-контейнеры с вырезами-окнами по внешнему периметру
+  addWindowWall(-50,-15,-50,11.35);
+  addWindowWall(-50,-15,-42.9,-15);
+  addWindowWall(-50,11.35,-38.4,11.35);
+  // крыша над контейнерами 2 этажа
+  addRoof(-46.45,-9, 7.1,12);
+  addRoof(-48.8,3, 2.4,12);
+  addRoof(-44.2,10.175, 11.6,2.35);
+  addRoof(-44.62,6.32, 11,3.0, diagAng);
+  addRoof(-45.3,7.4, 5.6,3.6); // заполнение треугольного проёма у кассы/диагонали
+  addDeck(-45.3,7.4, 5.6,3.6);  // пол в этом треугольнике
+  [[-46.2,6.8],[-44.3,7.9]].forEach(t=>{ const tb=makeTable(t[0],t[1]); tb.position.y=DY+0.12; });
+  [[-46.7,6.5],[-43.8,8.2]].forEach(h=> makeHookah(h[0],h[1]));
+  // диджей в углу +Z/+X + лестница рядом с ним
+  makeDJ(-40.62,9.22,Math.PI/2);
+  addLabel('ДИДЖЕЙ', -40.62, DY+2.7, 9.22);
+  makeStairs(-40,6.8,-Math.PI/2);
+  // столики + кальяны на 2 этаже
+  [[-47.5,-12],[-44.5,-12],[-47.5,-6],[-44.5,-6],[-46,-9],[-46,10.2],[-41.5,10.2]].forEach(t=>{
+    const tb=makeTable(t[0],t[1]); tb.position.y=DY+0.12;
+  });
+  [[-46.8,-12],[-43.8,-12],[-46.8,-6],[-43.8,-6],[-45.3,-9],[-45,10.2],[-40.8,10.2]].forEach(h=> makeHookah(h[0],h[1]));
+  addLabel('2 ЭТАЖ · КАЛЬЯН', -46, DY+3.4, -9);
+  // вывеска над входом (на фронтальной стене, лицом наружу -X)
+  makeSign(-50.2, 3, DY+0.12+CH+0.6, -Math.PI/2, 'ЗОНА ОТДЫХА');
+
+  // ===== ТЕХ-зона (красный контейнер у +Z края рядом с входом) + оборудование =====
+  const tech=buildContainer(SMALL, CW, 0xc0504a, {front:'cutouts', n:1, ow:1.1, oh:2.05});
+  tech.position.set(-45.5,0,13.5); scene.add(tech);
+  addLabel('ТЕХ', -45.5, CH+1.8, 13.5);
+  const gen=new THREE.Mesh(new THREE.BoxGeometry(1.7,1.0,1.0),
+    new THREE.MeshStandardMaterial({color:0x6b6f74,roughness:0.8,metalness:0.3}));
+  gen.position.set(-40,0.5,13.8); gen.castShadow=true; gen.receiveShadow=true; scene.add(gen);
+  const pipe=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,0.7,8),
+    new THREE.MeshStandardMaterial({color:0x2a2a2a,metalness:0.6})); pipe.position.set(-40.6,1.3,13.8); pipe.castShadow=true; scene.add(pipe);
+  const cab=new THREE.Mesh(new THREE.BoxGeometry(0.5,1.6,0.9),
+    new THREE.MeshStandardMaterial({color:0x8a8f96,metalness:0.4,roughness:0.6}));
+  cab.position.set(-38,0.8,13.0); cab.castShadow=true; scene.add(cab);
+  const spool=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,0.5,16),
+    new THREE.MeshStandardMaterial({color:0x3a2c1a,roughness:0.9}));
+  spool.rotation.z=Math.PI/2; spool.position.set(-38,0.5,14.2); spool.castShadow=true; scene.add(spool);
+
+  // ===== Дорожки-змейки (каменная кладка + фонари) =====
+  // Хаб 1 — центральный бар (-8,0, R5): к смокеру (тест), фудкорту, барам партнёров, сцене.
+  makePath([[-3,2.2],[2,5],[7,3.5],[12,8],[16,9]], 1.0);          // -> смокер
+  makePath([[-8,-5.3],[-8.8,-6.5],[-7.2,-7.2],[-8,-7.9]], 1.0);   // -> фудкорт
+  makePath([[-12.6,2.7],[-15.5,4.3],[-18,3],[-20,4]], 1.0);       // -> бар (пуфики)
+  makePath([[-4.9,4.3],[-6.2,5.2],[-3.8,5.6],[-4.5,6.4]], 1.0);   // -> бар (гамаки)
+  makePath([[-3.5,-2.9],[-1,-4.2],[0.6,-3.2],[2.5,-5]], 1.0);     // -> бар (левый лаунж)
+  makePath([[-2.7,0],[4,2.2],[12,-1.5],[20,1.8],[29.5,0]], 1.0);  // -> сцена (танцпол)
+  // Хаб 2 — вход (~-44,3): к центральному бару и фудкорту.
+  makePath([[-44,3],[-36,0.5],[-27,3],[-18,0.6],[-13.3,0]], 1.0); // -> центральный бар
+  makePath([[-44,4.5],[-37,0],[-29,-4],[-22,-6.8],[-20,-7.9]], 1.0); // -> фудкорт
+
+  // ----- камера: вход и 2 этаж -----
+  const ctrl=createOrbit(camera,renderer.domElement,
+    {target:new THREE.Vector3(-44,3,-1), radius:34, phi:0.66, theta:-0.7, minR:8, maxR:240});
+  ctrl.saveDefault();
+
+  document.getElementById('btnGrid').onclick=function(){grid.visible=!grid.visible;this.classList.toggle('on',grid.visible);};
+  document.getElementById('btnReset').onclick=()=>ctrl.reset();
+
+  (function loop(){ctrl.update();renderer.render(scene,camera);requestAnimationFrame(loop);})();
+  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+  // ===================================================================
+  //  Контейнер из панелей: пол, крыша, 3 стены + передняя (+X) по типу
+  //  sizeX вдоль X, sizeZ вдоль Z. Передняя стена = грань +X.
+  //  opt.front: 'solid' | 'open' | 'cutouts'(n, ow, oh); opt.motos
+  // ===================================================================
+  function buildContainer(sizeX, sizeZ, color, opt){
+    opt=opt||{};
+    const g=new THREE.Group();
+    const t=0.1;
+    const tex=corr(Math.max(sizeX,sizeZ));
+    const ext=new THREE.MeshStandardMaterial({map:tex,color:new THREE.Color(color),roughness:0.6,metalness:0.25});
+    const inMat=new THREE.MeshStandardMaterial({color:new THREE.Color(color).multiplyScalar(0.7),roughness:0.8});
+    const add=(geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m;};
+
+    add(new THREE.BoxGeometry(sizeX,t,sizeZ), inMat, 0, t/2, 0);            // пол
+    add(new THREE.BoxGeometry(sizeX,t,sizeZ), ext, 0, CH, 0);              // крыша
+    add(new THREE.BoxGeometry(t,CH,sizeZ), ext, -sizeX/2+t/2, CH/2, 0);    // задняя стена (-X)
+    add(new THREE.BoxGeometry(sizeX,CH,t), ext, 0, CH/2, -sizeZ/2+t/2);    // торец -Z
+    add(new THREE.BoxGeometry(sizeX,CH,t), ext, 0, CH/2,  sizeZ/2-t/2);    // торец +Z
+
+    const fx = sizeX/2 - t/2; // плоскость передней стены (+X)
+    if(opt.front==='solid'){
+      add(new THREE.BoxGeometry(t,CH,sizeZ), ext, fx, CH/2, 0);
+    } else if(opt.front==='cutouts'){
+      const n=opt.n, ow=opt.ow, oh=opt.oh;
+      // перемычка над проёмами
+      add(new THREE.BoxGeometry(t, CH-oh, sizeZ), ext, fx, (oh+CH)/2, 0);
+      // простенки между проёмами (n+1 штук)
+      const pw=(sizeZ - n*ow)/(n+1);
+      let z=-sizeZ/2;
+      for(let k=0;k<=n;k++){
+        add(new THREE.BoxGeometry(t,oh,pw), ext, fx, oh/2, z+pw/2);
+        z+=pw; if(k<n) z+=ow;
+      }
+    } // 'open' -> передней стены нет
+
+    // каркас по углам (тёмные рёбра)
+    g.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(sizeX,CH,sizeZ)),
+      new THREE.LineBasicMaterial({color:0x1a1f1c,transparent:true,opacity:0.5})
+    ).translateY(CH/2));
+
+    if(opt.motos){
+      const colors=[0x7a1f1f,0x1f3a7a,0x2a2a2a,0x6a5a1f];
+      const zs=[-4.5,-1.5,1.5,4.5];
+      zs.forEach((zz,i)=>{ const m=makeMoto(colors[i%colors.length]); m.position.set(-0.1,t,zz); g.add(m); });
+    }
+    if(opt.mirror) g.rotation.y=Math.PI; // проём на сторону -X
+    return g;
+  }
+
+  function makeMoto(color){
+    const g=new THREE.Group();
+    const tire=new THREE.MeshStandardMaterial({color:0x202020,roughness:0.9});
+    const wheel=new THREE.CylinderGeometry(0.33,0.33,0.16,18);
+    [-0.62,0.62].forEach(x=>{const w=new THREE.Mesh(wheel,tire);w.rotation.x=Math.PI/2;w.position.set(x,0.33,0);w.castShadow=true;g.add(w);});
+    const paint=new THREE.MeshStandardMaterial({color:new THREE.Color(color),roughness:0.45,metalness:0.35});
+    const body=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.34,0.3),paint); body.position.set(0,0.66,0); body.castShadow=true; g.add(body);
+    const tank=new THREE.Mesh(new THREE.BoxGeometry(0.45,0.26,0.32),paint); tank.position.set(0.18,0.92,0); g.add(tank);
+    const seat=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.12,0.3),new THREE.MeshStandardMaterial({color:0x111111})); seat.position.set(-0.28,0.9,0); g.add(seat);
+    const hb=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.45,0.5),new THREE.MeshStandardMaterial({color:0x333333})); hb.position.set(0.5,1.0,0); g.add(hb);
+    return g;
+  }
+
+  function addLabel(text,x,y,z){
+    const fs=56,pad=26,cnv=document.createElement('canvas');
+    let cx=cnv.getContext('2d'); cx.font=`700 ${fs}px ui-monospace,Menlo,monospace`;
+    const w=Math.ceil(cx.measureText(text).width);
+    cnv.width=w+pad*2; cnv.height=fs+pad; cx=cnv.getContext('2d');
+    cx.font=`700 ${fs}px ui-monospace,Menlo,monospace`;
+    const r=cnv.height/2; cx.fillStyle='rgba(252,253,250,0.95)';
+    cx.beginPath();cx.moveTo(r,0);cx.lineTo(cnv.width-r,0);cx.arc(cnv.width-r,r,r,-Math.PI/2,Math.PI/2);
+    cx.lineTo(r,cnv.height);cx.arc(r,r,r,Math.PI/2,-Math.PI/2);cx.closePath();cx.fill();
+    cx.fillStyle='#1c2419';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(text,cnv.width/2,cnv.height/2+2);
+    const tex=new THREE.CanvasTexture(cnv);tex.encoding=THREE.sRGBEncoding;
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,depthWrite:false,transparent:true}));
+    sp.scale.set(cnv.width*0.02,cnv.height*0.02,1); sp.position.set(x,y,z); sp.renderOrder=999; scene.add(sp);
+  }
+
+  function makeGrid(){
+    const grp=new THREE.Group();
+    const mat=new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:0.28}); const pts=[];
+    for(let x=-LEN/2;x<=LEN/2;x+=10){pts.push(x,0.03,-WID/2,x,0.03,WID/2);}
+    for(let z=-WID/2;z<=WID/2;z+=10){pts.push(-LEN/2,0.03,z,LEN/2,0.03,z);}
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+    grp.add(new THREE.LineSegments(geo,mat)); return grp;
+  }
+  function corr(maxDim){
+    const c=document.createElement('canvas');c.width=16;c.height=4;const x=c.getContext('2d');
+    x.fillStyle='#fff';x.fillRect(0,0,16,4);x.fillStyle='rgba(0,0,0,0.10)';x.fillRect(0,0,5,4);
+    x.fillStyle='rgba(255,255,255,0.45)';x.fillRect(7,0,2,4);
+    const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(Math.max(1,maxDim/0.28),1);return t;
+  }
+  function makeGrass(){
+    const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+    x.fillStyle='#5a8f3c';x.fillRect(0,0,256,256);
+    for(let i=0;i<5200;i++){const g=70+Math.floor(Math.random()*90);
+      x.fillStyle=`rgba(${Math.floor(g*0.55)},${g+40},${Math.floor(g*0.5)},${0.18+Math.random()*0.3})`;
+      x.fillRect(Math.random()*256,Math.random()*256,1.5+Math.random()*2,1.5+Math.random()*2);}
+    const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;
+  }
+  function makeWood(){
+    const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+    const shades=['#c9a36a','#c19a5f','#d0a972','#b8904f','#caa468','#bd9a63'];
+    const planks=8, ph=256/planks;
+    for(let i=0;i<planks;i++){
+      x.fillStyle=shades[i%shades.length]; x.fillRect(0,i*ph,256,ph);
+      for(let j=0;j<36;j++){ x.strokeStyle='rgba(90,60,30,'+(0.04+Math.random()*0.06)+')';
+        x.beginPath(); const yy=i*ph+Math.random()*ph; x.moveTo(0,yy); x.lineTo(256,yy+(Math.random()*4-2)); x.stroke(); }
+      x.fillStyle='rgba(60,40,20,0.5)'; x.fillRect(0,i*ph,256,1.6);
+    }
+    const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.encoding=THREE.sRGBEncoding; return t;
+  }
+  function addWoodFloor(cx,cz,sx,sz){
+    const tex=makeWood(); tex.repeat.set(Math.max(1,sx/2), Math.max(1,sz/2));
+    const m=new THREE.Mesh(new THREE.BoxGeometry(sx,0.12,sz),
+      new THREE.MeshStandardMaterial({map:tex,roughness:0.8}));
+    m.position.set(cx,0.06,cz); m.receiveShadow=true; scene.add(m); return m;
+  }
+
+  // Прямоугольная зона на земле (плоский цвет, напр. салатовый лаунж)
+  function addGroundRect(cx,cz,sx,sz,color,y){
+    y=(y===undefined)?0.035:y;
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(sx,sz),
+      new THREE.MeshStandardMaterial({color:new THREE.Color(color),roughness:1}));
+    m.rotation.x=-Math.PI/2; m.position.set(cx,y,cz); m.receiveShadow=true; scene.add(m); return m;
+  }
+
+  // Круг-зона: газон (трава), слегка свежее основного поля
+  function addGroundCircle(cx,cz,r,color){
+    const tex=makeGrass(); tex.wrapS=tex.wrapT=THREE.RepeatWrapping; tex.repeat.set(Math.max(1,r/2),Math.max(1,r/2));
+    const m=new THREE.Mesh(new THREE.CircleGeometry(r,56),
+      new THREE.MeshStandardMaterial({map:tex,color:new THREE.Color(color),roughness:1}));
+    m.rotation.x=-Math.PI/2; m.position.set(cx,0.03,cz); m.receiveShadow=true; scene.add(m); return m;
+  }
+
+  // Пуфик
+  function makePouf(color){
+    const p=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.5,0.4,16),
+      new THREE.MeshStandardMaterial({color:new THREE.Color(color),roughness:0.95}));
+    p.position.y=0.2; p.castShadow=true; p.receiveShadow=true;
+    const g=new THREE.Group(); g.add(p); return g;
+  }
+
+  // Кострище: кладка из камней (кольцо), яма с огнём, решётка-сетка сверху
+  function makeFirePit(cx,cz){
+    const g=new THREE.Group(); g.position.set(cx,0,cz);
+    const rr=0.95, n=20;                       // пит ~1.5 м + небольшая кладка
+    for(let i=0;i<n;i++){
+      const a=i/n*Math.PI*2;
+      const stone=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.3,0.3),
+        new THREE.MeshStandardMaterial({color:new THREE.Color().setHSL(0.08,0.06,0.42+Math.random()*0.14),roughness:1}));
+      stone.position.set(Math.cos(a)*rr,0.15,Math.sin(a)*rr); stone.rotation.y=-a;
+      stone.castShadow=true; stone.receiveShadow=true; g.add(stone);
+    }
+    const floor=new THREE.Mesh(new THREE.CircleGeometry(0.78,28),
+      new THREE.MeshStandardMaterial({color:0x201a16,roughness:1}));
+    floor.rotation.x=-Math.PI/2; floor.position.y=0.06; g.add(floor);
+    const f1=new THREE.MeshStandardMaterial({color:0xff7a1a,emissive:0xff4d00,emissiveIntensity:1.1,roughness:0.6});
+    const f2=new THREE.MeshStandardMaterial({color:0xffd23a,emissive:0xffaa00,emissiveIntensity:1.2,roughness:0.6});
+    for(let i=0;i<6;i++){
+      const h=0.45+Math.random()*0.5;
+      const c=new THREE.Mesh(new THREE.ConeGeometry(0.15+Math.random()*0.06,h,8), i%2?f2:f1);
+      c.position.set((Math.random()-0.5)*0.6, 0.08+h/2, (Math.random()-0.5)*0.6); g.add(c);
+    }
+    const glow=new THREE.PointLight(0xff7a2a,1.5,8,2); glow.position.set(0,0.6,0); g.add(glow);
+    const bar=new THREE.MeshStandardMaterial({color:0x4a4a4a,metalness:0.6,roughness:0.5});
+    for(let i=-3;i<=3;i++){
+      const a=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.03,0.03),bar); a.position.set(0,0.36,i*0.25); g.add(a);
+      const b=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.03,1.5),bar); b.position.set(i*0.25,0.37,0); g.add(b);
+    }
+    scene.add(g); return g;
+  }
+
+  function makePunchingBag(cx,cz){
+    const g=new THREE.Group(); g.position.set(cx,0,cz);
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.46,0.22,20),
+      new THREE.MeshStandardMaterial({color:0x2b2b2b,roughness:0.9}));
+    base.position.y=0.11; base.castShadow=true; base.receiveShadow=true; g.add(base);
+    const bagMat=new THREE.MeshStandardMaterial({color:0xc0322f,roughness:0.7});
+    const bag=new THREE.Mesh(new THREE.CylinderGeometry(0.26,0.22,1.05,18),bagMat);
+    bag.position.y=0.74; bag.castShadow=true; g.add(bag);
+    const top=new THREE.Mesh(new THREE.SphereGeometry(0.26,16,12),bagMat);
+    top.position.y=1.27; top.scale.y=0.7; top.castShadow=true; g.add(top);
+    scene.add(g); return g;
+  }
+
+  function makeHammock(cx,cz,rot){
+    const g=new THREE.Group(); g.position.set(cx,0,cz); if(rot) g.rotation.y=rot;
+    const wood=new THREE.MeshStandardMaterial({color:0x6f5234,roughness:1});
+    [-1.35,1.35].forEach(x=>{
+      const p=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.08,1.3,10),wood);
+      p.position.set(x,0.65,0); p.castShadow=true; p.receiveShadow=true; g.add(p);
+    });
+    const cloth=new THREE.Mesh(new THREE.SphereGeometry(0.5,18,12),
+      new THREE.MeshStandardMaterial({color:0xc56a3a,roughness:0.9}));
+    cloth.scale.set(2.5,0.32,0.95); cloth.position.set(0,0.62,0); cloth.castShadow=true; g.add(cloth);
+    scene.add(g); return g;
+  }
+
+  // Бар-зигзаг: толстая лента по ломаной (сегменты + скругления в узлах и на концах)
+  function makeZigzagBar(pts, w, h, yBase, color){
+    const g=new THREE.Group();
+    const mat=new THREE.MeshStandardMaterial({color:new THREE.Color(color),roughness:0.55});
+    const yc=yBase+h/2;
+    for(let i=0;i<pts.length-1;i++){
+      const a=pts[i], b=pts[i+1];
+      const dx=b.x-a.x, dz=b.z-a.z, len=Math.hypot(dx,dz);
+      const seg=new THREE.Mesh(new THREE.BoxGeometry(len,h,w),mat);
+      seg.position.set((a.x+b.x)/2, yc, (a.z+b.z)/2);
+      seg.rotation.y=Math.atan2(-dz,dx);
+      seg.castShadow=true; seg.receiveShadow=true; g.add(seg);
+    }
+    pts.forEach((p,i)=>{ // скругления узлов и концов
+      const c=new THREE.Mesh(new THREE.CylinderGeometry(w/2,w/2,h,20),mat);
+      c.position.set(p.x,yc,p.z); c.castShadow=true; c.receiveShadow=true; g.add(c);
+    });
+    scene.add(g); return g;
+  }
+
+  function makeStool(cx,cz){
+    const g=new THREE.Group(); g.position.set(cx,0.5,cz); // на подиуме
+    const red=new THREE.MeshStandardMaterial({color:0xe33b32,roughness:0.7});
+    const dark=new THREE.MeshStandardMaterial({color:0x2b2b2b,roughness:0.8});
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.3,0.06,16),dark); base.position.y=0.03; base.castShadow=true; base.receiveShadow=true; g.add(base);
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.66,10),dark); pole.position.y=0.4; pole.castShadow=true; g.add(pole);
+    const seat=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.32,0.12,18),red); seat.position.y=0.78; seat.castShadow=true; seat.receiveShadow=true; g.add(seat);
+    scene.add(g); return g;
+  }
+
+  function makePhotoZone(cx,cz,s){
+    addGroundRect(cx,cz,s,s,0x2f5fd0,0.045); // синий пол
+    const g=new THREE.Group(); g.position.set(cx,0,cz);
+    // цветочная фотостена сзади (+X), лицом в поле (−X)
+    const wallW=4.0,wallH=2.6,wallT=0.15,wallX=s/2-0.4;
+    const wall=new THREE.Mesh(new THREE.BoxGeometry(wallT,wallH,wallW),
+      new THREE.MeshStandardMaterial({color:0x3f8f4a,roughness:0.9}));
+    wall.position.set(wallX,wallH/2,0); wall.castShadow=true; wall.receiveShadow=true; g.add(wall);
+    const fcols=[0xff5d8f,0xffd23a,0xffffff,0xff8a3a,0xe33b32,0xb06af0];
+    for(let i=0;i<48;i++){
+      const f=new THREE.Mesh(new THREE.SphereGeometry(0.12+Math.random()*0.06,8,6),
+        new THREE.MeshStandardMaterial({color:new THREE.Color(fcols[i%fcols.length]),roughness:0.8}));
+      f.position.set(wallX-wallT/2-0.05, 0.35+Math.random()*(wallH-0.6), -wallW/2+0.25+Math.random()*(wallW-0.5));
+      g.add(f);
+    }
+    // арка-рамка перед стеной
+    const fr=new THREE.MeshStandardMaterial({color:0xf2efe6,roughness:0.7});
+    [-1,1].forEach(k=>{
+      const post=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,3.0,12),fr);
+      post.position.set(wallX-0.4,1.5,k*(wallW/2+0.15)); post.castShadow=true; g.add(post);
+    });
+    const beam=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.18,wallW+0.6),fr);
+    beam.position.set(wallX-0.4,3.0,0); beam.castShadow=true; g.add(beam);
+    // шарики
+    const bcols=[0xe33b32,0xffd23a,0xff5d8f];
+    bcols.forEach((c,i)=>{
+      const zz=-1.7+i*0.4, topY=2.6+i*0.22;
+      const str=new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,topY-1.1,6),
+        new THREE.MeshStandardMaterial({color:0x999999}));
+      str.position.set(-1.5,(1.1+topY)/2,zz); g.add(str);
+      const bal=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,12),
+        new THREE.MeshStandardMaterial({color:new THREE.Color(c),roughness:0.4}));
+      bal.position.set(-1.5,topY+0.3,zz); bal.scale.y=1.15; bal.castShadow=true; g.add(bal);
+    });
+    scene.add(g); return g;
+  }
+
+  function makeSmoker(cx,cz){
+    const g=new THREE.Group(); g.position.set(cx,0,cz);
+    const steel=new THREE.MeshStandardMaterial({color:0x3a3f44,roughness:0.5,metalness:0.6});
+    const dark=new THREE.MeshStandardMaterial({color:0x222528,roughness:0.6,metalness:0.4});
+    [[0.5,0.5],[0.5,-0.5],[-0.5,0.5],[-0.5,-0.5]].forEach(p=>{
+      const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.5,8),dark);
+      leg.position.set(p[0],0.25,p[1]); leg.castShadow=true; g.add(leg);
+    });
+    const body=new THREE.Mesh(new THREE.CylinderGeometry(0.8,0.8,0.85,28),steel);
+    body.position.y=0.92; body.castShadow=true; body.receiveShadow=true; g.add(body);
+    const coals=new THREE.Mesh(new THREE.CircleGeometry(0.72,28),
+      new THREE.MeshStandardMaterial({color:0xff7a1a,emissive:0xff4d00,emissiveIntensity:1.0,roughness:0.7}));
+    coals.rotation.x=-Math.PI/2; coals.position.y=1.33; g.add(coals);
+    const bar=new THREE.MeshStandardMaterial({color:0x4a4a4a,metalness:0.6,roughness:0.5});
+    for(let i=-3;i<=3;i++){ const b=new THREE.Mesh(new THREE.BoxGeometry(1.4,0.025,0.025),bar); b.position.set(0,1.37,i*0.18); g.add(b); }
+    const lid=new THREE.Mesh(new THREE.CylinderGeometry(0.82,0.82,0.08,28),steel);
+    lid.position.set(0,1.85,-0.55); lid.rotation.x=-1.0; lid.castShadow=true; g.add(lid);
+    const chim=new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.1,0.8,12),dark);
+    chim.position.set(0.6,1.95,0.5); chim.castShadow=true; g.add(chim);
+    const gl=new THREE.PointLight(0xff7a2a,1.0,6,2); gl.position.set(0,1.5,0); g.add(gl);
+    for(let i=0;i<3;i++){ const s=new THREE.Mesh(new THREE.SphereGeometry(0.18+i*0.06,8,6),
+      new THREE.MeshStandardMaterial({color:0xbbbbbb,transparent:true,opacity:0.34-i*0.08,roughness:1}));
+      s.position.set(0.6,2.5+i*0.45,0.5); g.add(s); }
+    scene.add(g); return g;
+  }
+
+  function makeTable(cx,cz){
+    const g=new THREE.Group(); g.position.set(cx,0,cz);
+    const dark=new THREE.MeshStandardMaterial({color:0x4a4a4a,roughness:0.6,metalness:0.3});
+    const wood=new THREE.MeshStandardMaterial({color:0xc9a36a,roughness:0.7});
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(0.36,0.4,0.05,18),dark); base.position.y=0.025; base.castShadow=true; base.receiveShadow=true; g.add(base);
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,1.0,12),dark); pole.position.y=0.5; pole.castShadow=true; g.add(pole);
+    const top=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,0.07,22),wood); top.position.y=1.02; top.castShadow=true; top.receiveShadow=true; g.add(top);
+    scene.add(g); return g;
+  }
+
+  function makeRoom(cx,cz,sx,sz,color){
+    const h=3.0, g=new THREE.Group(); g.position.set(cx,0,cz);
+    const walls=new THREE.Mesh(new THREE.BoxGeometry(sx,h,sz),
+      new THREE.MeshStandardMaterial({color:new THREE.Color(color),roughness:0.85}));
+    walls.position.y=h/2; walls.castShadow=true; walls.receiveShadow=true; g.add(walls);
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(sx+0.4,0.3,sz+0.4),
+      new THREE.MeshStandardMaterial({color:0x6b6f74,roughness:0.9}));
+    roof.position.y=h+0.15; roof.castShadow=true; g.add(roof);
+    const door=new THREE.Mesh(new THREE.PlaneGeometry(1.0,2.1),
+      new THREE.MeshStandardMaterial({color:0x4a3a2a,roughness:0.8}));
+    door.position.set(-sx/2-0.02,1.05,0); door.rotation.y=-Math.PI/2; g.add(door);
+    const winMat=new THREE.MeshStandardMaterial({color:0x9fcfe0,roughness:0.3,metalness:0.1});
+    [-sz/4,sz/4].forEach(zz=>{
+      const w=new THREE.Mesh(new THREE.PlaneGeometry(1.3,1.0),winMat);
+      w.position.set(-sx/2-0.02,1.85,zz); w.rotation.y=-Math.PI/2; g.add(w);
+    });
+    scene.add(g); return g;
+  }
+
+  function makeToilet(cx,cz){
+    const g=new THREE.Group(); g.position.set(cx,0,cz);
+    const body=new THREE.Mesh(new THREE.BoxGeometry(1.1,2.2,1.1),
+      new THREE.MeshStandardMaterial({color:0x2f8f6a,roughness:0.7}));
+    body.position.y=1.1; body.castShadow=true; body.receiveShadow=true; g.add(body);
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(1.22,0.12,1.22),
+      new THREE.MeshStandardMaterial({color:0x256b50})); roof.position.y=2.26; roof.castShadow=true; g.add(roof);
+    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.7,1.8),
+      new THREE.MeshStandardMaterial({color:0x1f5f45})); door.position.set(-0.56,1.0,0); door.rotation.y=-Math.PI/2; g.add(door);
+    scene.add(g); return g;
+  }
+
+  function makeLounger(cx,cz,rot){
+    const g=new THREE.Group(); g.position.set(cx,0,cz); if(rot) g.rotation.y=rot;
+    const frame=new THREE.MeshStandardMaterial({color:0x6f5234,roughness:1});
+    const fab=new THREE.MeshStandardMaterial({color:0xdcd2bf,roughness:0.9});
+    const bed=new THREE.Mesh(new THREE.BoxGeometry(1.9,0.12,0.62),fab);
+    bed.position.set(0,0.32,0); bed.castShadow=true; bed.receiveShadow=true; g.add(bed);
+    const back=new THREE.Mesh(new THREE.BoxGeometry(0.55,0.12,0.62),fab);
+    back.position.set(0.82,0.5,0); back.rotation.z=-0.6; back.castShadow=true; g.add(back);
+    [[0.8,0.25],[0.8,-0.25],[-0.8,0.25],[-0.8,-0.25]].forEach(p=>{
+      const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.26,8),frame);
+      leg.position.set(p[0],0.13,p[1]); g.add(leg);
+    });
+    scene.add(g); return g;
+  }
+
+  function makeStone(){
+    const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
+    x.fillStyle='#6f6c65'; x.fillRect(0,0,256,256);
+    const rows=6, cols=5, h=256/rows, w=256/cols;
+    for(let r=0;r<rows;r++){
+      const off=(r%2)*(w/2);
+      for(let cc=-1;cc<cols+1;cc++){
+        const px=cc*w+off+2, py=r*h+2, pw=w-4, ph=h-4;
+        const g=128+(Math.random()*55|0);
+        x.fillStyle='rgb('+g+','+(g-6)+','+(g-14)+')';
+        x.fillRect(px,py,pw,ph);
+      }
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeLamp(x,z){
+    const g=new THREE.Group(); g.position.set(x,0,z);
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.05,0.4,8),
+      new THREE.MeshStandardMaterial({color:0x2c2c30,roughness:0.6,metalness:0.5}));
+    post.position.y=0.2; post.castShadow=false; g.add(post);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(0.085,10,8),
+      new THREE.MeshStandardMaterial({color:0xfff0c0,emissive:0xffd060,emissiveIntensity:1.1}));
+    head.position.y=0.46; g.add(head);
+    scene.add(g); return g;
+  }
+
+  // Изогнутая дорожка (каменная кладка) по точкам centerline + фонари вдоль неё
+  function makePath(pts2d, width){
+    const curve=new THREE.CatmullRomCurve3(pts2d.map(p=>new THREE.Vector3(p[0],0,p[1])));
+    const L=curve.getLength();
+    const N=Math.max(24, Math.round(L*5)), half=width/2;
+    const pos=[], uv=[], idx=[];
+    for(let i=0;i<=N;i++){
+      const t=i/N, p=curve.getPointAt(t), tan=curve.getTangentAt(t);
+      const nx=-tan.z, nz=tan.x, len=Math.hypot(nx,nz)||1;
+      const ox=nx/len*half, oz=nz/len*half;
+      pos.push(p.x-ox,0.06,p.z-oz); pos.push(p.x+ox,0.06,p.z+oz);
+      const v=t*L/width; uv.push(0,v); uv.push(1,v);
+    }
+    for(let i=0;i<N;i++){ const a=i*2,b=i*2+1,c=(i+1)*2,d=(i+1)*2+1; idx.push(a,b,c, b,d,c); }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    const tex=makeStone(); tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+    const mesh=new THREE.Mesh(geo, new THREE.MeshStandardMaterial({map:tex,roughness:0.95}));
+    mesh.receiveShadow=true; scene.add(mesh);
+    // фонари через ~1 м, в шахматном порядке по сторонам (кроме входного настила)
+    const onEntranceDeck=(x,z)=> (x>=-47.7&&x<=-38.3&&z>=-3.1&&z<=9.1) || (x>=-43.0&&x<=-38.3&&z>=-15.1&&z<=-2.9);
+    const n=Math.floor(L);
+    for(let i=0;i<=n;i++){
+      const t=Math.min(i/L,1), p=curve.getPointAt(t), tan=curve.getTangentAt(t);
+      const nx=-tan.z, nz=tan.x, len=Math.hypot(nx,nz)||1, side=(i%2?1:-1)*0.68;
+      const lx=p.x+nx/len*side, lz=p.z+nz/len*side;
+      if(onEntranceDeck(lx,lz)) continue;
+      makeLamp(lx,lz);
+    }
+    return curve;
+  }
+
+  function deckSlab(cx,cz,sx,sz,y){
+    const m=new THREE.Mesh(new THREE.BoxGeometry(sx,0.16,sz),
+      new THREE.MeshStandardMaterial({color:0xb89066,roughness:0.9}));
+    m.position.set(cx,y-0.08,cz); m.castShadow=true; m.receiveShadow=true; scene.add(m);
+  }
+  // Барьер вдоль отрезка (x1,z1)-(x2,z2): kind 'rail' (поручень) или 'window' (стена с окнами)
+  function makeBarrier(x1,z1,x2,z2,y,h,kind){
+    const dx=x2-x1, dz=z2-z1, len=Math.hypot(dx,dz), ang=Math.atan2(dz,dx);
+    const g=new THREE.Group(); g.position.set((x1+x2)/2,y,(z1+z2)/2); g.rotation.y=-ang;
+    if(kind==='window'){
+      const frame=new THREE.Mesh(new THREE.BoxGeometry(len,h,0.12),
+        new THREE.MeshStandardMaterial({color:0xe8d23a,roughness:0.6}));
+      frame.position.y=h/2; frame.castShadow=true; g.add(frame);
+      const glass=new THREE.Mesh(new THREE.BoxGeometry(len-0.25,h-0.4,0.06),
+        new THREE.MeshStandardMaterial({color:0x9fd0e0,transparent:true,opacity:0.4,roughness:0.1,metalness:0.2}));
+      glass.position.y=h/2; g.add(glass);
+      // вертикальные импосты окон
+      const n=Math.max(1,Math.round(len/2.2));
+      for(let i=1;i<n;i++){ const b=new THREE.Mesh(new THREE.BoxGeometry(0.08,h,0.14),
+        new THREE.MeshStandardMaterial({color:0xe8d23a})); b.position.set(-len/2+i*len/n,h/2,0); g.add(b); }
+    } else {
+      const mat=new THREE.MeshStandardMaterial({color:0x1c1c20,roughness:0.5,metalness:0.4});
+      const top=new THREE.Mesh(new THREE.BoxGeometry(len,0.06,0.06),mat); top.position.y=h; g.add(top);
+      const mid=new THREE.Mesh(new THREE.BoxGeometry(len,0.04,0.04),mat); mid.position.y=h*0.5; g.add(mid);
+      const n=Math.max(2,Math.round(len/2));
+      for(let i=0;i<=n;i++){ const p=new THREE.Mesh(new THREE.BoxGeometry(0.05,h,0.05),mat);
+        p.position.set(-len/2+i*len/n,h/2,0); g.add(p); }
+    }
+    scene.add(g);
+  }
+  function addDeck(cx,cz,sx,sz,rot){
+    const m=new THREE.Mesh(new THREE.BoxGeometry(sx,0.12,sz),
+      new THREE.MeshStandardMaterial({color:0x9c7a4d,roughness:0.9}));
+    m.position.set(cx,DY+0.06,cz); if(rot) m.rotation.y=rot;
+    m.castShadow=true; m.receiveShadow=true; scene.add(m); return m;
+  }
+  function addRailing(x1,z1,x2,z2){
+    const dx=x2-x1, dz=z2-z1, len=Math.hypot(dx,dz), ang=-Math.atan2(dz,dx), cx=(x1+x2)/2, cz=(z1+z2)/2;
+    const rail=new THREE.Mesh(new THREE.BoxGeometry(len,1.0,0.06),
+      new THREE.MeshStandardMaterial({color:0x2b2b2f,roughness:0.6,metalness:0.4}));
+    rail.position.set(cx,DY+0.12+0.5,cz); rail.rotation.y=ang; rail.castShadow=true; scene.add(rail);
+    const n=Math.max(2,Math.round(len/1.5));
+    for(let i=0;i<=n;i++){ const t=i/n;
+      const p=new THREE.Mesh(new THREE.BoxGeometry(0.07,1.0,0.07),new THREE.MeshStandardMaterial({color:0x1f1f22}));
+      p.position.set(x1+dx*t,DY+0.12+0.5,z1+dz*t); scene.add(p);
+    }
+  }
+  function addWindowWall(x1,z1,x2,z2){
+    const dx=x2-x1, dz=z2-z1, len=Math.hypot(dx,dz), ang=-Math.atan2(dz,dx), cx=(x1+x2)/2, cz=(z1+z2)/2;
+    // сплошная стена-контейнер на всю высоту
+    const wall=new THREE.Mesh(new THREE.BoxGeometry(len,CH,0.16),
+      new THREE.MeshStandardMaterial({color:0xc2c6cc,roughness:0.7,metalness:0.2}));
+    wall.position.set(cx,DY+0.12+CH/2,cz); wall.rotation.y=ang;
+    wall.castShadow=true; wall.receiveShadow=true; scene.add(wall);
+    // вырезы-окна (тёмные стёкла, ряд по длине)
+    const n=Math.max(1,Math.floor(len/2.6));
+    const winMat=new THREE.MeshStandardMaterial({color:0x1b2530,roughness:0.25,metalness:0.4});
+    for(let i=0;i<n;i++){ const t=(i+0.5)/n;
+      const w=new THREE.Mesh(new THREE.BoxGeometry(1.4,1.25,0.2),winMat);
+      w.position.set(x1+dx*t,DY+0.12+CH*0.6,z1+dz*t); w.rotation.y=ang; scene.add(w);
+    }
+  }
+  function addRoof(cx,cz,sx,sz,rot){
+    const m=new THREE.Mesh(new THREE.BoxGeometry(sx,0.18,sz),
+      new THREE.MeshStandardMaterial({color:0x3a3c42,roughness:0.9,metalness:0.2}));
+    m.position.set(cx,DY+0.12+CH+0.09,cz); if(rot) m.rotation.y=rot;
+    m.castShadow=true; m.receiveShadow=true; scene.add(m); return m;
+  }
+  function makeStairs(cx,cz,rot){
+    const g=new THREE.Group(); g.position.set(cx,0,cz); if(rot) g.rotation.y=rot;
+    const steps=9, rise=(DY+0.12)/steps, run=0.3, w=2.0;
+    const mat=new THREE.MeshStandardMaterial({color:0x8a8f96,roughness:0.8});
+    for(let i=0;i<steps;i++){
+      const s=new THREE.Mesh(new THREE.BoxGeometry(run,rise*(i+1),w),mat);
+      s.position.set(i*run, rise*(i+1)/2, 0); s.castShadow=true; s.receiveShadow=true; g.add(s);
+    }
+    scene.add(g); return g;
+  }
+  function makeDJ(cx,cz,rot){
+    const g=new THREE.Group(); g.position.set(cx,DY+0.12,cz); if(rot) g.rotation.y=rot;
+    const desk=new THREE.Mesh(new THREE.BoxGeometry(2.4,1.0,0.7),
+      new THREE.MeshStandardMaterial({color:0x222227,roughness:0.6})); desk.position.set(0,0.5,0); desk.castShadow=true; g.add(desk);
+    const top=new THREE.Mesh(new THREE.BoxGeometry(2.5,0.08,0.85),new THREE.MeshStandardMaterial({color:0x111114})); top.position.set(0,1.04,0); g.add(top);
+    [-0.6,0.6].forEach(x=>{ const tt=new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.22,0.06,16),
+      new THREE.MeshStandardMaterial({color:0x3a3a40,metalness:0.5})); tt.position.set(x,1.1,0); g.add(tt); });
+    const led=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.12,0.05),
+      new THREE.MeshStandardMaterial({color:0x66e0ff,emissive:0x33b0ff,emissiveIntensity:1.0})); led.position.set(0,0.55,0.37); g.add(led);
+    scene.add(g); return g;
+  }
+  function makeHookah(cx,cz){
+    const g=new THREE.Group(); g.position.set(cx,DY+0.12,cz);
+    const stem=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.8,8),
+      new THREE.MeshStandardMaterial({color:0xb0903a,metalness:0.7,roughness:0.3})); stem.position.y=0.5; g.add(stem);
+    const bowl=new THREE.Mesh(new THREE.SphereGeometry(0.12,12,10),new THREE.MeshStandardMaterial({color:0x6a3da0,roughness:0.3})); bowl.position.y=0.16; g.add(bowl);
+    const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.04,0.12,8),new THREE.MeshStandardMaterial({color:0x444448})); cap.position.y=0.95; g.add(cap);
+    scene.add(g); return g;
+  }
+
+  function makeSign(cx,cz,y,rot,text){
+    const c=document.createElement('canvas'); c.width=512; c.height=128; const x=c.getContext('2d');
+    x.fillStyle='#171019'; x.fillRect(0,0,512,128);
+    x.strokeStyle='#ff7ad0'; x.lineWidth=10; x.strokeRect(7,7,498,114);
+    x.fillStyle='#ffe07a'; x.font='bold 58px Arial,sans-serif'; x.textAlign='center'; x.textBaseline='middle';
+    x.fillText(text,256,70);
+    const tex=new THREE.CanvasTexture(c);
+    const g=new THREE.Group(); g.position.set(cx,y,cz); if(rot) g.rotation.y=rot;
+    const board=new THREE.Mesh(new THREE.BoxGeometry(6,1.5,0.18),
+      new THREE.MeshStandardMaterial({map:tex,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:0.55,roughness:0.5}));
+    board.castShadow=true; g.add(board);
+    [-2.9,2.9].forEach(dx=>{ const post=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.9,8),
+      new THREE.MeshStandardMaterial({color:0x222,metalness:0.5})); post.position.set(dx,0.9,0); g.add(post); });
+    scene.add(g); return g;
+  }
+
+  function makeSky(){
+    const c=document.createElement('canvas');c.width=2;c.height=256;const x=c.getContext('2d');
+    const g=x.createLinearGradient(0,0,0,256);g.addColorStop(0,'#6ab0e0');g.addColorStop(0.55,'#a8d4ec');g.addColorStop(1,'#dcefff');
+    x.fillStyle=g;x.fillRect(0,0,2,256);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;
+  }
+  function createOrbit(cam,dom,o){
+    const target=o.target.clone();let radius=o.radius,phi=o.phi,theta=o.theta;const minR=o.minR,maxR=o.maxR;
+    const def={t:target.clone(),radius,phi,theta};let rot=false,pan=false,px=0,py=0;const PMIN=0.12,PMAX=1.52;
+    function apply(){const sp=Math.sin(phi);cam.position.set(target.x+radius*sp*Math.sin(theta),target.y+radius*Math.cos(phi),target.z+radius*sp*Math.cos(theta));cam.lookAt(target);}apply();
+    function down(e){if(e.button===2||e.button===1||e.shiftKey)pan=true;else rot=true;px=e.clientX;py=e.clientY;}
+    function move(e){if(!rot&&!pan)return;const dx=e.clientX-px,dy=e.clientY-py;px=e.clientX;py=e.clientY;if(rot){theta-=dx*0.005;phi=Math.max(PMIN,Math.min(PMAX,phi-dy*0.005));}else doPan(dx,dy);}
+    function up(){rot=pan=false;}
+    function doPan(dx,dy){const k=radius*0.0016;const right=new THREE.Vector3(Math.cos(theta),0,-Math.sin(theta));const fwd=new THREE.Vector3(Math.sin(theta),0,Math.cos(theta));target.addScaledVector(right,-dx*k);target.addScaledVector(fwd,-dy*k);}
+    function wheel(e){e.preventDefault();radius=Math.max(minR,Math.min(maxR,radius*(1+Math.sign(e.deltaY)*0.08)));}
+    let pinch=0;
+    function ts(e){if(e.touches.length===1){rot=true;px=e.touches[0].clientX;py=e.touches[0].clientY;}else if(e.touches.length===2){rot=false;pan=true;pinch=td(e);px=tmx(e);py=tmy(e);}}
+    function tm(e){e.preventDefault();if(e.touches.length===1&&rot){const t=e.touches[0],dx=t.clientX-px,dy=t.clientY-py;px=t.clientX;py=t.clientY;theta-=dx*0.006;phi=Math.max(PMIN,Math.min(PMAX,phi-dy*0.006));}else if(e.touches.length===2){const d=td(e);radius=Math.max(minR,Math.min(maxR,radius*pinch/Math.max(d,1)));pinch=d;const mx=tmx(e),my=tmy(e);doPan(mx-px,my-py);px=mx;py=my;}}
+    function te(){rot=pan=false;}
+    function td(e){const a=e.touches[0],b=e.touches[1];return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);}
+    function tmx(e){return(e.touches[0].clientX+e.touches[1].clientX)/2;}function tmy(e){return(e.touches[0].clientY+e.touches[1].clientY)/2;}
+    dom.addEventListener('mousedown',down);addEventListener('mousemove',move);addEventListener('mouseup',up);
+    dom.addEventListener('wheel',wheel,{passive:false});dom.addEventListener('contextmenu',e=>e.preventDefault());
+    dom.addEventListener('touchstart',ts,{passive:false});dom.addEventListener('touchmove',tm,{passive:false});dom.addEventListener('touchend',te);
+    return{update:apply,saveDefault(){def.t=target.clone();def.radius=radius;def.phi=phi;def.theta=theta;},reset(){target.copy(def.t);radius=def.radius;phi=def.phi;theta=def.theta;}};
+  }
+})();
+</script>
+</body>
+</html>
